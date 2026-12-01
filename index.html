@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-512.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<script>window.MURAJAA_VER="bdd3903da5";window.MURAJAA_SUPA={url:"https://yhqoojdntquestunymjv.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlocW9vamRudHF1ZXN0dW55bWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjEzOTgsImV4cCI6MjEwODkzNzM5OH0.hnwjE8Aj4CFHDjHOR4hPeO8ZYiYXRnwoOGa296JhH8I"};</script>
+<script>window.MURAJAA_VER="a6bf678268";window.MURAJAA_SUPA={url:"https://yhqoojdntquestunymjv.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlocW9vamRudHF1ZXN0dW55bWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjEzOTgsImV4cCI6MjEwODkzNzM5OH0.hnwjE8Aj4CFHDjHOR4hPeO8ZYiYXRnwoOGa296JhH8I"};</script>
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1232,6 +1232,10 @@ async function flush(){
   if(dirty.size) flushTimer=setTimeout(flush,5000);
 }
 function saveSettings(){ markDirty("settings"); }
+function currentLesson(){ // première leçon non validée, dans l'ordre du programme
+  const v=new Set(settings.validated);
+  return COURSE_ORDER.find(id=>!v.has(id) && LESSONS.some(L=>L.id===id)) || null;
+}
 
 /* --- synchronisation Supabase (version GitHub) --- */
 const SUPA = window.MURAJAA_SUPA || null;
@@ -1373,23 +1377,62 @@ function deviceSpeak(text,rate){
 }
 /* --- fichiers audio (voix enregistrée, fonctionne aussi en mode silencieux) --- */
 let AUDIO_INDEX=null, player=null, playToken=0; const packCache={}, packLoading={};
+const audioV = () => window.MURAJAA_VER ? "?v="+window.MURAJAA_VER : "";
 const cleanKey = t => String(t).replace(/\s*\/\s*/g,"، ").replace(/…|\.\.\./g," ").trim();
-function loadAudioIndex(){ fetch("audio/index.json").then(r=>r.ok?r.json():null).then(j=>{ if(j){ AUDIO_INDEX=j; setTimeout(prefetchPacks,2500); } }).catch(()=>{}); }
+function loadAudioIndex(){ fetch("audio/index.json"+audioV()).then(r=>r.ok?r.json():null).then(j=>{ if(j){ AUDIO_INDEX=j; setTimeout(prefetchPacks,2500); } }).catch(()=>{}); }
 function loadPack(pk){
   if(packCache[pk]) return Promise.resolve(packCache[pk]);
-  return packLoading[pk] ||= fetch("audio/"+encodeURIComponent(pk)+".json").then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }).then(j=>(packCache[pk]=j)).catch(e=>{ delete packLoading[pk]; throw e; });
+  return packLoading[pk] ||= fetch("audio/"+encodeURIComponent(pk)+".json"+audioV()).then(r=>{ if(!r.ok) throw new Error("HTTP "+r.status); return r.json(); }).then(j=>(packCache[pk]=j)).catch(e=>{ delete packLoading[pk]; throw e; });
 }
-function prefetchPacks(){ if(!AUDIO_INDEX) return; const want=new Set(["LET",...(profile?settings.validated:[])]); let chain=Promise.resolve(); for(const pk of want) chain=chain.then(()=>loadPack(pk).catch(()=>{})); }
+function prefetchPacks(){ if(!AUDIO_INDEX) return; const cur=profile?currentLesson():null; const want=new Set([...(cur?[cur]:[]),"LET",...(profile?settings.validated:[])]); let chain=Promise.resolve(); for(const pk of want) chain=chain.then(()=>loadPack(pk).catch(()=>{})); }
 function getPlayer(){ if(!player){ player=new Audio(); player.setAttribute("playsinline",""); player.preload="auto"; } return player; }
+/* Web Audio : un seul déverrouillage, lecture complète et immédiate des clips */
+let actx=null, waSrc=null; const bufCache=new Map();
+const IS_IOS=/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+function getCtx(){
+  if(actx) return actx; const C=window.AudioContext||window.webkitAudioContext; if(!C) return null;
+  if(IS_IOS && !("audioSession" in navigator)) return null; // vieil iOS : Web Audio muet en mode silencieux
+  try{ if(navigator.audioSession) navigator.audioSession.type="playback"; }catch(e){}
+  try{ actx=new C(); }catch(e){ actx=null; } return actx;
+}
+function wakeAudio(){ unlockAudio(); const c=getCtx(); if(c && c.state!=="running"){ try{ const p=c.resume(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} } }
+["pointerdown","touchend","keydown"].forEach(ev=>document.addEventListener(ev,wakeAudio,{capture:true,passive:true}));
+function decodeClip(k,b64){
+  if(bufCache.has(k)) return bufCache.get(k);
+  const bin=atob(b64), u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  const pr=new Promise((res,rej)=>{ try{ const r=actx.decodeAudioData(u.buffer,res,rej); if(r&&r.then) r.then(res,rej); }catch(e){ rej(e); } });
+  pr.catch(()=>bufCache.delete(k)); bufCache.set(k,pr);
+  if(bufCache.size>300) bufCache.delete(bufCache.keys().next().value);
+  return pr;
+}
+function stopAudio(){ playToken++; if(waSrc){ try{ waSrc.onended=null; waSrc.stop(); }catch(e){} waSrc=null; } if(player){ try{ player.onended=null; player.pause(); }catch(e){} } try{ if(speechSynthesis.speaking) speechSynthesis.cancel(); }catch(e){} }
 function playClips(keys,rate,onFail){
-  const tok=++playToken, pl=getPlayer();
+  const slow = rate && rate<0.7; const c=getCtx();
+  stopAudio(); const tok=playToken;
+  if(c && !slow){
+    wakeAudio();
+    let i=0, slowT=setTimeout(()=>{ if(tok===playToken) toast("Chargement du son…"); },900);
+    const next=()=>{ if(tok!==playToken||i>=keys.length){ clearTimeout(slowT); return; } const k=keys[i++];
+      loadPack(AUDIO_INDEX[k]).then(pack=>{ const b=pack[k]; if(!b) throw new Error("absent"); return decodeClip(k,b); }).then(buf=>{
+        if(tok!==playToken) return; clearTimeout(slowT);
+        const go=()=>{ if(tok!==playToken) return; const s=c.createBufferSource(); s.buffer=buf; s.connect(c.destination); s.onended=()=>{ if(waSrc===s) waSrc=null; next(); }; waSrc=s; s.start(c.currentTime+0.03); lastAudio="fichier audio (Web Audio) : lecture"; };
+        if(c.state==="running") return go();
+        Promise.race([c.resume(),new Promise(r=>setTimeout(r,400))]).then(()=>{ if(c.state==="running") go(); else { lastAudio="Web Audio suspendu"; htmlClips(keys.slice(i-1),rate,onFail,tok); } });
+      }).catch(()=>{ clearTimeout(slowT); if(tok!==playToken) return; if(onFail) onFail(k); else next(); });
+    };
+    next(); return;
+  }
+  htmlClips(keys,rate,onFail,tok);
+}
+function htmlClips(keys,rate,onFail,tok){
+  const pl=getPlayer();
   try{ pl.onended=null; pl.src=SILENT_WAV; const p=pl.play(); if(p&&p.catch) p.catch(()=>{}); }catch(e){}
   let i=0;
   const next=()=>{ if(tok!==playToken||i>=keys.length) return; const k=keys[i++];
     loadPack(AUDIO_INDEX[k]).then(pack=>{ if(tok!==playToken) return; const b=pack[k]; if(!b){ if(onFail) onFail(k); return next(); }
       pl.onended=next; pl.src="data:audio/mpeg;base64,"+b; pl.playbackRate = rate&&rate<0.7 ? 0.75 : 1; try{ pl.preservesPitch=true; pl.webkitPreservesPitch=true; }catch(e){}
       const p=pl.play(); lastAudio="fichier audio : lecture";
-      if(p&&p.catch) p.catch(e=>{ lastAudio="fichier audio : "+(e&&e.name); toast("Lecture bloquée. Touche à nouveau le haut-parleur."); });
+      if(p&&p.catch) p.catch(e=>{ lastAudio="fichier audio : "+(e&&e.name); if(e&&e.name==="NotAllowedError") toast("Touche le haut-parleur pour écouter."); });
     }).catch(()=>{ if(onFail) onFail(k); });
   };
   next();
@@ -1408,7 +1451,7 @@ function say(text,rate){
   speakSynth(text,rate);
 }
 function speakSynth(text,rate){
-  unlockAudio();
+  stopAudio(); unlockAudio();
   const clean=String(text).replace(/\s*\/\s*/g,"، ").replace(/…|\.\.\./g," ");
   if(tts && ttsFails<2){
     let started=false, settled=false;
@@ -1436,16 +1479,18 @@ function todayStats(){
   return {due, unseen, newToday:Math.min(newLeftToday(), unseen.length)};
 }
 function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
-function pickNew(unseen,n){ // leçon la plus ancienne d'abord, en alternant les thèmes
+function pickNew(unseen,n){ // mélange toutes les leçons validées, en alternant les thèmes dans chaque leçon
   const li=id=>LESSONS.findIndex(L=>L.id===id);
   const byLesson={}; for(const c of unseen) (byLesson[c.lesson] ||= []).push(c);
-  const out=[];
-  for(const lid of Object.keys(byLesson).sort((a,b)=>li(a)-li(b))){
+  const queues=Object.keys(byLesson).sort((a,b)=>li(a)-li(b)).map(lid=>{
     const groups={}; for(const c of byLesson[lid].sort((a,b)=>a.order-b.order)){ const k=c.type==="vocab"?c.cat:c.type; (groups[k] ||= []).push(c); }
-    const keys=Object.keys(groups); let i=0;
-    while(out.length<n && keys.some(k=>groups[k].length)){ const k=keys[i%keys.length]; if(groups[k].length) out.push(groups[k].shift()); i++; }
-    if(out.length>=n) break;
-  }
+    const keys=Object.keys(groups), list=[]; let i=0;
+    while(keys.some(k=>groups[k].length)){ const k=keys[i%keys.length]; if(groups[k].length) list.push(groups[k].shift()); i++; }
+    return list;
+  });
+  const start=Math.floor(Math.random()*Math.max(1,queues.length));
+  const out=[]; let r=0;
+  while(out.length<n && queues.some(q=>q.length)){ const q=queues[(start+r)%queues.length]; if(q.length) out.push(q.shift()); r++; }
   return out;
 }
 
@@ -1463,7 +1508,13 @@ function hardCards(){
 function startSession(extra){
   const {due,unseen,newToday}=todayStats();
   let reviews, news;
-  if(extra==="hard"){
+  if(extra==="current"){
+    const lid=currentLesson(), t=dayNum(); const cs=lessonCards(lid);
+    const learning=shuffle(cs.filter(c=>{ const p=getP(c.id); return p && (p[0]<MASTERED || p[1]<=t); })).slice(0,20);
+    const fresh=pickNew(cs.filter(c=>!getP(c.id)), Math.max(5, 15-Math.floor(learning.length/2)));
+    reviews=learning.map(c=>({id:c.id,kind:"review"})); news=fresh;
+    if(!reviews.length && !news.length) reviews=shuffle(cs.filter(c=>getP(c.id))).slice(0,15).map(c=>({id:c.id,kind:"review"}));
+  } else if(extra==="hard"){
     reviews=shuffle(hardCards().slice(0,20)).map(c=>({id:c.id,kind:"review"})); news=[];
   } else if(extra){
     const t=dayNum();
@@ -1586,6 +1637,13 @@ function renderHome(){
         <p>${act.length? "Tu peux continuer si tu veux : révise en avance les prochaines cartes et découvre de nouveaux mots." : "Fais le cours d'une leçon (onglet Leçons) ou coche une leçon déjà étudiée."}</p>
         ${act.length?'<button class="btn" id="more">Continuer à réviser</button>':""}`}
     </div>
+    ${(()=>{ const lid=currentLesson(); const L=LESSONS.find(x=>x.id===lid);
+      if(!L) return "";
+      const st=lessonStats(L.id); const pg=courseProg(L.id); const nv=st.n-st.m-st.s;
+      return `<div class="panel stack" style="gap:10px;border-color:var(--gold)"><h2>📌 Ma leçon du moment</h2>
+        <div><b>${esc(L.title)}</b><div class="muted" style="font-size:.85rem">${st.m} maîtrisé${st.m>1?"s":""} · ${st.s} en cours · ${nv} pas encore vu${nv>1?"s":""} (sur ${st.n})</div></div>
+        <div class="bar"><i class="m" style="width:${st.n?st.m/st.n*100:0}%"></i><i class="s" style="width:${st.n?st.s/st.n*100:0}%"></i></div>
+        <div class="row"><button class="btn" id="curGo">Travailler ma leçon</button><button class="btn secondary" id="curCourse">${pg?"Reprendre le cours":"Faire le cours"}</button></div></div>`; })()}
     ${(()=>{ const hc=hardCards().length; const cf=Object.entries(courseFails()).filter(([lid,f])=>f&&f.idx&&f.idx.length&&LESSONS.some(L=>L.id===lid));
       if(!hc && !cf.length) return "";
       return `<div class="panel stack" style="gap:10px"><h2>💪 Travailler mes difficultés</h2>
@@ -1601,6 +1659,8 @@ function renderHome(){
   </div>`;
   const b=document.getElementById("start"); if(b) b.onclick=()=>startSession(false); const mo=document.getElementById("more"); if(mo) mo.onclick=()=>startSession(true);
   const hd=document.getElementById("hard"); if(hd) hd.onclick=()=>startSession("hard");
+  const cg=document.getElementById("curGo"); if(cg) cg.onclick=()=>startSession("current");
+  const cc=document.getElementById("curCourse"); if(cc) cc.onclick=()=>{ const lid=currentLesson(); startCourse(lid, !!courseProg(lid)); };
   app.querySelectorAll("[data-fails]").forEach(b=>b.onclick=()=>startCourseFails(b.dataset.fails)); bindChip();
 }
 
