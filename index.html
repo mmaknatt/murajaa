@@ -1787,7 +1787,7 @@ function sayQueue(list){
   if(AUDIO_INDEX && keys.every(k=>AUDIO_INDEX[k])) return playClips(keys,1);
   say(list.join(" "));
 }
-const voiceMode = () => { try{ return localStorage.getItem("murajaa:voiceMode")||"files"; }catch(e){ return "files"; } };
+const voiceMode = () => { try{ const v=localStorage.getItem("murajaa:voiceMode"); return v==="device"?"device":"files"; }catch(e){ return "files"; } };
 function say(text,rate){
   const k=cleanKey(text); noteSaid(text);
   if(voiceMode()==="claude"){ speakSynth(text,rate); return; }
@@ -2225,7 +2225,7 @@ function renderLessons(){
     <h2>Réglages</h2>
     <p class="muted" style="margin:0;font-size:.9rem">Les réglages s'enregistrent automatiquement dès que tu les changes.</p>
     <div class="field"><label for="voiceMode">Voix</label>
-      <select id="voiceMode"><option value="files" ${voiceMode()==="files"?"selected":""}>Voix enregistrée : marche partout, même en mode silencieux</option>${(window.claude&&claude.use)?`<option value="claude" ${voiceMode()==="claude"?"selected":""}>Voix Claude : la meilleure prononciation (connexion nécessaire)</option>`:""}<option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil (couper le mode silencieux)</option></select>
+      <select id="voiceMode"><option value="files" ${voiceMode()!=="device"?"selected":""}>Voix enregistrée (Hamed) : marche partout, même en mode silencieux</option><option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil (couper le mode silencieux)</option></select>
       <span class="muted" style="font-size:.85rem">Ce choix vaut pour cet appareil seulement.</span></div>
     <div class="field"><label>Son</label>
       ${(()=>{ let vs=[]; try{ vs=("speechSynthesis" in window)?speechSynthesis.getVoices().filter(v=>(v.lang||"").toLowerCase().startsWith("ar")):[]; }catch(e){} let pref=""; try{pref=localStorage.getItem("murajaa:voice")||"";}catch(e){}
