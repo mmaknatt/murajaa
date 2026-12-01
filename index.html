@@ -1823,7 +1823,7 @@ function renderLessons(){
       <input type="file" id="importFile" accept=".json,application/json,text/plain" hidden>
       <textarea id="progCode" rows="3" hidden style="font:inherit;font-size:.75rem;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px;background:var(--surface);color:var(--ink)" placeholder="Colle ici le code de sauvegarde"></textarea>
       <div class="row" id="importRow" hidden><button class="btn" id="importGo">Restaurer ce code</button><button class="btn ghost" id="importPick">Choisir un fichier</button></div>
-      <span class="muted" id="progMsg" style="font-size:.85rem">Pour transférer ta progression sur un autre appareil, ou la mettre à l'abri.</span></div>
+      <span class="muted" id="progMsg" style="font-size:.85rem">${SUPA||store.kind==="db"?"Facultatif : ta progression est déjà synchronisée automatiquement. Utile seulement pour garder une copie de secours.":"Pour transférer ta progression sur un autre appareil, ou la mettre à l'abri."}${(/iPhone|iPad/.test(navigator.userAgent))?" Sur iPhone, choisis « Enregistrer dans Fichiers ».":""}</span></div>
     <div class="field"><label for="voiceMode">Voix</label>
       <select id="voiceMode"><option value="files" ${voiceMode()==="files"?"selected":""}>Voix enregistrée : marche partout, même en mode silencieux</option><option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil : meilleure prononciation (couper le mode silencieux)</option></select>
       <span class="muted" style="font-size:.85rem">Ce choix vaut pour cet appareil seulement.</span></div>
@@ -1853,13 +1853,21 @@ function renderLessons(){
   document.getElementById("newPerDay").onchange=e=>{settings.newPerDay=+e.target.value;saveSettings();};
   const $p=id=>document.getElementById(id);
   $p("exportProg").onclick=async()=>{
-    await flush();
     const data=JSON.stringify({app:"murajaa",v:1,profile:profile.id,date:new Date().toISOString().slice(0,10),settings,prog});
+    const name="murajaa-"+profile.id+"-"+new Date().toISOString().slice(0,10)+".json";
     const inArtifact=!!(window.claude&&claude.use);
-    if(!inArtifact){ try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:"application/json"})); a.download="murajaa-"+profile.id+"-"+new Date().toISOString().slice(0,10)+".json"; document.body.appendChild(a); a.click(); a.remove(); }catch(e){} }
-    const ta=$p("progCode"); ta.hidden=false; ta.value=data; ta.select();
+    const ta=$p("progCode"); ta.hidden=false; ta.value=data;
+    let how="";
+    if(!inArtifact){
+      let file=null; try{ file=new File([data],name,{type:"application/json"}); }catch(e){}
+      if(file && navigator.canShare && navigator.canShare({files:[file]})){
+        try{ await navigator.share({files:[file], title:"Sauvegarde Murâja'a"}); how="Sauvegarde partagée. "; }catch(e){ how=""; }
+      } else {
+        try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:"application/json"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); how="Fichier téléchargé. "; }catch(e){}
+      }
+    }
     let copied=false; try{ await navigator.clipboard.writeText(data); copied=true; }catch(e){}
-    $p("progMsg").textContent=(inArtifact?"":"Fichier téléchargé. ")+(copied?"Le code est aussi copié : colle-le dans un message ou une note.":"Copie le code ci-dessus et garde-le dans une note.");
+    $p("progMsg").textContent=how+(copied?"Le code est aussi copié : tu peux le coller dans une note.":"Tu peux aussi copier le code ci-dessus dans une note.");
   };
   $p("importProg").onclick=()=>{ $p("progCode").hidden=false; $p("progCode").value=""; $p("importRow").hidden=false; $p("progMsg").textContent="Colle le code de sauvegarde, ou choisis le fichier téléchargé."; };
   $p("importPick").onclick=()=>$p("importFile").click();
