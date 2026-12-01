@@ -1816,14 +1816,9 @@ function renderLessons(){
         if(pg) return `<div class="row" style="align-items:center"><button class="btn" data-resume="${esc(L.id)}">Reprendre le cours · étape ${pg.i+1} / ${pg.total}</button><button class="btn ghost" data-course="${esc(L.id)}" style="flex:0 0 auto;width:auto">Recommencer</button></div>`;
         return `<div class="row" style="align-items:center"><button class="btn ${cs?"secondary":""}" data-course="${esc(L.id)}">${cs?"Refaire le cours":"Faire le cours"}</button>${cs?`<span class="muted" style="font-size:.85rem;flex:0 0 auto">${(cs.passed||cs.best>=passScore())?"✓ Cours réussi":"À retravailler"} · meilleur score ${cs.best} %</span>`:""}</div>`;})()}
     </div>`;}).join("")}
-  <div class="panel stack">
+  <div class="panel stack" id="settingsPanel">
     <h2>Réglages</h2>
-    <div class="field"><label>Sauvegarde de la progression de ${esc(profile.name)}</label>
-      <div class="row"><button class="btn ghost" id="exportProg">Sauvegarder</button><button class="btn ghost" id="importProg">Restaurer</button></div>
-      <input type="file" id="importFile" accept=".json,application/json,text/plain" hidden>
-      <textarea id="progCode" rows="3" hidden style="font:inherit;font-size:.75rem;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px;background:var(--surface);color:var(--ink)" placeholder="Colle ici le code de sauvegarde"></textarea>
-      <div class="row" id="importRow" hidden><button class="btn" id="importGo">Restaurer ce code</button><button class="btn ghost" id="importPick">Choisir un fichier</button></div>
-      <span class="muted" id="progMsg" style="font-size:.85rem">${SUPA||store.kind==="db"?"Facultatif : ta progression est déjà synchronisée automatiquement. Utile seulement pour garder une copie de secours.":"Pour transférer ta progression sur un autre appareil, ou la mettre à l'abri."}${(/iPhone|iPad/.test(navigator.userAgent))?" Sur iPhone, choisis « Enregistrer dans Fichiers ».":""}</span></div>
+    <p class="muted" style="margin:0;font-size:.9rem">Les réglages s'enregistrent automatiquement dès que tu les changes.</p>
     <div class="field"><label for="voiceMode">Voix</label>
       <select id="voiceMode"><option value="files" ${voiceMode()==="files"?"selected":""}>Voix enregistrée : marche partout, même en mode silencieux</option><option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil : meilleure prononciation (couper le mode silencieux)</option></select>
       <span class="muted" style="font-size:.85rem">Ce choix vaut pour cet appareil seulement.</span></div>
@@ -1850,36 +1845,8 @@ function renderLessons(){
     const id=b.dataset.lesson; const v=new Set(settings.validated); v.has(id)?v.delete(id):v.add(id); settings.validated=[...v]; saveSettings(); render();
   });
   bindChip();
+  document.getElementById("settingsPanel").addEventListener("change",e=>{ if(e.target && e.target.id!=="importFile") toast("✓ Réglage enregistré"); });
   document.getElementById("newPerDay").onchange=e=>{settings.newPerDay=+e.target.value;saveSettings();};
-  const $p=id=>document.getElementById(id);
-  $p("exportProg").onclick=async()=>{
-    const data=JSON.stringify({app:"murajaa",v:1,profile:profile.id,date:new Date().toISOString().slice(0,10),settings,prog});
-    const name="murajaa-"+profile.id+"-"+new Date().toISOString().slice(0,10)+".json";
-    const inArtifact=!!(window.claude&&claude.use);
-    const ta=$p("progCode"); ta.hidden=false; ta.value=data;
-    let how="";
-    if(!inArtifact){
-      let file=null; try{ file=new File([data],name,{type:"application/json"}); }catch(e){}
-      if(file && navigator.canShare && navigator.canShare({files:[file]})){
-        try{ await navigator.share({files:[file], title:"Sauvegarde Murâja'a"}); how="Sauvegarde partagée. "; }catch(e){ how=""; }
-      } else {
-        try{ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([data],{type:"application/json"})); a.download=name; document.body.appendChild(a); a.click(); a.remove(); how="Fichier téléchargé. "; }catch(e){}
-      }
-    }
-    let copied=false; try{ await navigator.clipboard.writeText(data); copied=true; }catch(e){}
-    $p("progMsg").textContent=how+(copied?"Le code est aussi copié : tu peux le coller dans une note.":"Tu peux aussi copier le code ci-dessus dans une note.");
-  };
-  $p("importProg").onclick=()=>{ $p("progCode").hidden=false; $p("progCode").value=""; $p("importRow").hidden=false; $p("progMsg").textContent="Colle le code de sauvegarde, ou choisis le fichier téléchargé."; };
-  $p("importPick").onclick=()=>$p("importFile").click();
-  $p("importFile").onchange=e=>{ const f=e.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=()=>{ $p("progCode").value=r.result; doImport(); }; r.readAsText(f); };
-  $p("importGo").onclick=()=>doImport();
-  function doImport(){
-    let d; try{ d=JSON.parse($p("progCode").value.trim()); }catch(e){ $p("progMsg").textContent="Ce code n'est pas valide. Vérifie qu'il est copié en entier."; return; }
-    if(!d || d.app!=="murajaa" || !d.settings){ $p("progMsg").textContent="Ce code ne vient pas de Murâja'a."; return; }
-    settings=Object.assign(defaultSettings(), d.settings); prog=d.prog||{};
-    saveSettings(); for(const lid of Object.keys(prog)) markDirty(docName(lid));
-    flush(); toast("Progression restaurée"+(d.profile&&d.profile!==profile.id?" (sauvegarde du profil « "+d.profile+" »)":"")+"."); render();
-  }
   document.getElementById("voiceMode").onchange=e=>{ try{ localStorage.setItem("murajaa:voiceMode",e.target.value); }catch(err){} say("مَرْحَبًا، كَيْفَ حَالُكَ؟"); };
   const vp=document.getElementById("voicePick"); if(vp) vp.onchange=e=>{ try{ localStorage.setItem("murajaa:voice",e.target.value); }catch(err){} say("مَرْحَبًا"); };
   document.getElementById("beepTest").onclick=()=>{ try{ const a=new Audio(BEEP_WAV); a.setAttribute("playsinline",""); a.play().then(()=>{ document.getElementById("soundInfo").textContent="Bip lancé. L'as-tu entendu ? Dis-le-moi (oui ou non), avec l'appli utilisée : application Claude ou Safari."; }).catch(e=>{ document.getElementById("soundInfo").textContent="Bip bloqué : "+(e&&e.name||"erreur")+"."; }); }catch(e){ document.getElementById("soundInfo").textContent="Bip impossible : "+e.message; } };
