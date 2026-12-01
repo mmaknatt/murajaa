@@ -10,6 +10,7 @@
 <link rel="apple-touch-icon" href="icon-512.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script>window.MURAJAA_SUPA={url:"https://yhqoojdntquestunymjv.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlocW9vamRudHF1ZXN0dW55bWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjEzOTgsImV4cCI6MjEwODkzNzM5OH0.hnwjE8Aj4CFHDjHOR4hPeO8ZYiYXRnwoOGa296JhH8I"};</script>
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1212,16 +1213,60 @@ async function flush(){
   for(const n of names){
     const body = n==="settings" ? settings : prog[n.slice(5)];
     try{
+      body._ts=Date.now();
       if(st.kind==="db") await st.col.doc(n).set(JSON.parse(JSON.stringify(body)));
-      else localStorage.setItem("murajaa:"+pid+":"+n, JSON.stringify(body));
+      else { try{ localStorage.setItem("murajaa:"+pid+":"+n, JSON.stringify(body)); }catch(e){} if(SUPA) remotePending.add(n); }
       saveNote="";
     }catch(e){ saveNote = e && e.code==="quota_exceeded" ? "Espace de sauvegarde plein." : "Sauvegarde impossible pour l'instant, nouvel essai bientôt."; dirty.add(n); }
   }
   flushing=false;
+  if(SUPA) pushRemote();
   if(dirty.size) flushTimer=setTimeout(flush,5000);
 }
 function saveSettings(){ markDirty("settings"); }
 
+/* --- synchronisation Supabase (version GitHub) --- */
+const SUPA = window.MURAJAA_SUPA || null;
+let famHash=null, remotePending=new Set();
+async function familyHash(){
+  if(famHash) return famHash; let code=null; try{ code=localStorage.getItem("murajaa:code"); }catch(e){}
+  if(!code) return null;
+  const h=await crypto.subtle.digest("SHA-256", new TextEncoder().encode("murajaa:"+code));
+  return famHash=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function rpc(name,args){
+  const r=await fetch(SUPA.url.replace(/\/$/,"")+"/rest/v1/rpc/"+name,{method:"POST",headers:{"apikey":SUPA.key,"Authorization":"Bearer "+SUPA.key,"Content-Type":"application/json"},body:JSON.stringify(args)});
+  if(!r.ok) throw new Error("HTTP "+r.status); const t=await r.text(); return t?JSON.parse(t):null;
+}
+async function remoteGet(pid){ const f=await familyHash(); if(!SUPA||!f) return null; return rpc("murajaa_get",{p_family:f,p_profile:pid}); }
+async function remotePut(pid,doc,data){ const f=await familyHash(); if(!SUPA||!f) return; await rpc("murajaa_put",{p_family:f,p_profile:pid,p_doc:doc,p_data:data}); }
+async function pushRemote(){
+  if(!SUPA || !profile || !remotePending.size) return;
+  const pid=profile.id; const names=[...remotePending]; remotePending.clear();
+  for(const n of names){ const body = n==="settings" ? settings : prog[n.slice(5)]; if(!body) continue;
+    try{ await remotePut(pid,n,JSON.parse(JSON.stringify(body))); syncNote="ok"; }catch(e){ remotePending.add(n); syncNote="err"; } }
+}
+let syncNote="";
+async function pullRemote(pid){ // applique les documents en ligne plus récents que la copie locale
+  if(!SUPA) return false; let rows; try{ rows=await withTimeout(remoteGet(pid),8000); }catch(e){ syncNote="err"; return false; }
+  if(!rows || rows==="timeout"){ if(rows==="timeout") syncNote="err"; return false; }
+  let changed=false; syncNote="ok";
+  for(const r of rows){ const d=r.data||{}; const ts=d._ts||0;
+    if(r.doc==="settings"){ if(ts>(settings._ts||0)){ settings=Object.assign(defaultSettings(),d); changed=true; try{localStorage.setItem("murajaa:"+pid+":settings",JSON.stringify(d));}catch(e){} } }
+    else if(r.doc.startsWith("prog-")){ const lid=r.doc.slice(5); if(ts>((prog[lid]||{})._ts||0)){ prog[lid]=d; changed=true; try{localStorage.setItem("murajaa:"+pid+":"+r.doc,JSON.stringify(d));}catch(e){} } } }
+  // envoyer ce qui n'existe qu'en local
+  const remoteDocs=new Set(rows.map(r=>r.doc));
+  if(!remoteDocs.has("settings") && settings._ts) remotePending.add("settings");
+  for(const lid of Object.keys(prog)) if(!remoteDocs.has(docName(lid))) remotePending.add(docName(lid));
+  pushRemote();
+  return changed;
+}
+document.addEventListener("visibilitychange",async()=>{
+  if(document.visibilityState!=="visible" || !SUPA || !profile || store.kind!=="local") return;
+  if(view==="session" && S && !S.finished) return; if(view==="course" && C && C.finished==null) return;
+  if(await pullRemote(profile.id)) render();
+});
+window.addEventListener("online",()=>{ if(SUPA) pushRemote(); });
 function loadLocal(pid){
   let found=false;
   try{
@@ -1267,7 +1312,7 @@ async function loadProfile(pid){
       }
       loadState="db";
     }catch(e){ store={kind:"local"}; found=loadLocal(pid); loadState="timeout"; }
-  } else { store={kind:"local"}; found=loadLocal(pid); }
+  } else { store={kind:"local"}; found=loadLocal(pid); if(SUPA){ if(await pullRemote(pid)) found=true; } }
   migrateSettings(!found);
   render();
   prefetchPacks();
@@ -1512,6 +1557,7 @@ function renderHome(){
   const statusTxt = loadState==="loading" ? "Chargement de ta progression…" :
     loadState==="db" ? `Progression de ${esc(profile.name)} enregistrée en ligne, sur tous les appareils.` :
     loadState==="timeout" ? "Ta progression en ligne ne répond pas encore. Elle est gardée sur cet appareil en attendant." :
+    SUPA ? (syncNote==="err" ? "Hors ligne : progression gardée sur cet appareil, elle sera synchronisée au retour du réseau." : `Progression de ${esc(profile.name)} synchronisée en ligne, sur tous les appareils.`) :
     "Progression gardée sur cet appareil uniquement (connecte-toi à claude.ai pour la synchroniser).";
   app.innerHTML = `
   <div class="header">
