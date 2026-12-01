@@ -1511,6 +1511,10 @@ function migrateSettings(fresh){
   for(const L of LESSONS){ if(!seen.has(L.id)){ seen.add(L.id); changed=true; if(profile.autoNew && L.autoValidate && !settings.validated.includes(L.id)) settings.validated.push(L.id); } }
   if(!settings.splitA0){ settings.splitA0=true; changed=true; // A0.1 découpé par PDF : garder ce qui était validé
     if(settings.validated.includes("A01U") && !fresh) for(const id of ["A0U2","A0U3A","A0U3B"]) if(!settings.validated.includes(id)) settings.validated.push(id); }
+  if(!settings.knownReset){ settings.knownReset=true; changed=true; // anciens « Je le connais déjà » : à vérifier
+    const t=dayNum();
+    for(const doc of Object.values(prog)) for(const [id,p] of Object.entries((doc&&doc.cards)||{})) if(p && p[0]>=MASTERED && p[2]<=1 && CARDS.has(id)) setP(id,[2,t,0,0]);
+  }
   settings.seenLessons=[...seen]; if(changed) saveSettings();
   migrateMoved();
 }
