@@ -1031,8 +1031,37 @@ const EMOJI={
 "aller":"🚶","s'asseoir":"🪑","écrire":"✍️","boire":"🥤","manger":"🍽️","lire":"📖","habiter":"🏠","travailler":"💼","étudier":"📚","comprendre":"💡","laver":"🧼","entrer":"🚪","rendre visite":"🫂","voir":"👀","acheter":"🛒","revenir":"↩️","se réveiller":"⏰","nettoyer":"🧽","saluer":"👋","jouer":"⚽","entendre, écouter":"👂","aimer":"❤️","voler (oiseau)":"🕊️","regarder":"👀","dormir":"😴","rire":"😂","dessiner":"🎨","cuisiner":"🍳","se réjouir, être heureux":"🥳","savoir":"🧠","courir":"🏃","marcher":"👣","voyager":"✈️","payer":"💳","chercher":"🔍","s'habiller, porter":"👕","ouvrir":"🔓","sortir":"🚪","prier":"🤲","jeûner":"🌙","se prosterner":"🧎","s'incliner":"🙇","faire les ablutions":"🚿","se lever":"🧍","faire cuire (pain, gâteau)":"🥖","vendre":"🏷️","tomber":"⬇️","toucher":"✋","goûter":"👅","sentir (une odeur)":"👃","examiner":"🩺","mesurer":"📏","réserver":"📅","attendre":"⏳","signer":"✍️","appeler (au téléphone)":"📞","préférer":"👍",
 "la prière":"🕌","le jeûne":"🌙","le pèlerinage":"🕋","ramadan":"🌙","l'appel à la prière":"📢","pauvre":"🥺","l'aube (prière du fajr)":"🌄"
 };
-let IMGS={};
-fetch("images.json").then(r=>r.ok?r.json():null).then(j=>{ if(j){ IMGS=j; if(profile) render(); } }).catch(()=>{});
+let IMGS={}; let LOCKED=false, lockMsg="";
+const b64u = s => Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+async function decryptImages(enc, code){
+  const base=await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2", salt:b64u(enc.salt), iterations:enc.iter, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM", iv:b64u(enc.iv)}, key, b64u(enc.ct));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+let ENC=null;
+async function tryUnlock(code){
+  try{ IMGS=await decryptImages(ENC, code); LOCKED=false; try{ localStorage.setItem("murajaa:code",code); }catch(e){} render(); return true; }
+  catch(e){ return false; }
+}
+fetch("images.json").then(r=>r.ok?r.json():null).then(async j=>{
+  if(j){ IMGS=j; if(profile) render(); return; }
+  const e=await fetch("images.enc").then(r=>r.ok?r.json():null).catch(()=>null);
+  if(!e) return;
+  ENC=e; let saved=null; try{ saved=localStorage.getItem("murajaa:code"); }catch(err){}
+  if(saved && await tryUnlock(saved)) return;
+  LOCKED=true; render();
+}).catch(()=>{});
+function renderLock(){
+  app.innerHTML=`<div class="header"><div class="brand"><h1>Murâja'a</h1>${arSpan("مُرَاجَعَة")}</div></div>
+  <div class="stack"><div class="panel stack"><h2>Code d'accès</h2>
+    <p class="muted">Cette application est réservée à la famille. Entre le code d'accès (une seule fois sur cet appareil).</p>
+    <form id="lockForm" class="stack"><input id="lockCode" type="password" autocomplete="current-password" inputmode="text" autocapitalize="off" spellcheck="false" style="font:inherit;font-size:1.2rem;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)" placeholder="Code d'accès">
+    <button class="btn" id="lockGo" type="submit">Entrer</button></form>
+    <p id="lockMsg" class="muted" style="color:var(--bad)">${esc(lockMsg)}</p></div></div>`;
+  document.getElementById("lockForm").onsubmit=async e=>{ e.preventDefault(); const c=document.getElementById("lockCode").value.trim().toLowerCase(); document.getElementById("lockGo").disabled=true;
+    if(!(await tryUnlock(c))){ lockMsg="Code incorrect. Vérifie-le et réessaie."; render(); } };
+}
 const hasPic = (ar,fr) => !!(IMGS[ar] || EMOJI[fr]);
 const showFr = () => !!(settings && settings.showFr);
 function picOf(ar,fr,size="3.6rem"){
@@ -1452,7 +1481,8 @@ const arSpan = (s,cls="") => `<span class="ar ${cls}" lang="ar">${esc(s)}</span>
 
 function render(){
   document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-current", b.dataset.view===view || (view==="session"&&b.dataset.view==="home") || (view==="course"&&b.dataset.view==="lessons") ? "page":"false"));
-  document.getElementById("tabs").hidden = !profile || (view==="session" && S && !S.finished) || (view==="course" && C && C.finished==null);
+  document.getElementById("tabs").hidden = LOCKED || !profile || (view==="session" && S && !S.finished) || (view==="course" && C && C.finished==null);
+  if(LOCKED) return renderLock();
   if(!profile) return renderProfiles();
   if(view==="session") return renderSession();
   if(view==="course") return renderCourse();
