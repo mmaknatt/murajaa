@@ -1782,7 +1782,7 @@ async function reportSaid(){
 }
 function sayQueue(list){
   noteSaid(list.join(" "));
-  if(voiceMode()==="device") return say(list.join(" "));
+  if(voiceMode()!=="files") return say(list.join(" "));
   const keys=list.map(cleanKey);
   if(AUDIO_INDEX && keys.every(k=>AUDIO_INDEX[k])) return playClips(keys,1);
   say(list.join(" "));
@@ -1790,7 +1790,8 @@ function sayQueue(list){
 const voiceMode = () => { try{ return localStorage.getItem("murajaa:voiceMode")||"files"; }catch(e){ return "files"; } };
 function say(text,rate){
   const k=cleanKey(text); noteSaid(text);
-  if(voiceMode()==="device"){ speakSynth(text,rate); return; }
+  if(voiceMode()==="claude"){ speakSynth(text,rate); return; }
+  if(voiceMode()==="device"){ stopAudio(); unlockAudio(); deviceSpeak(String(text).replace(/\s*\/\s*/g,"، ").replace(/…|\.\.\./g," "),rate); return; }
   if(AUDIO_INDEX && AUDIO_INDEX[k]){ playClips([k],rate,()=>speakSynth(k,rate)); return; }
   speakSynth(text,rate);
 }
@@ -2224,7 +2225,7 @@ function renderLessons(){
     <h2>Réglages</h2>
     <p class="muted" style="margin:0;font-size:.9rem">Les réglages s'enregistrent automatiquement dès que tu les changes.</p>
     <div class="field"><label for="voiceMode">Voix</label>
-      <select id="voiceMode"><option value="files" ${voiceMode()==="files"?"selected":""}>Voix enregistrée : marche partout, même en mode silencieux</option><option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil : meilleure prononciation (couper le mode silencieux)</option></select>
+      <select id="voiceMode"><option value="files" ${voiceMode()==="files"?"selected":""}>Voix enregistrée : marche partout, même en mode silencieux</option>${(window.claude&&claude.use)?`<option value="claude" ${voiceMode()==="claude"?"selected":""}>Voix Claude : la meilleure prononciation (connexion nécessaire)</option>`:""}<option value="device" ${voiceMode()==="device"?"selected":""}>Voix de l'appareil (couper le mode silencieux)</option></select>
       <span class="muted" style="font-size:.85rem">Ce choix vaut pour cet appareil seulement.</span></div>
     <div class="field"><label>Son</label>
       ${(()=>{ let vs=[]; try{ vs=("speechSynthesis" in window)?speechSynthesis.getVoices().filter(v=>(v.lang||"").toLowerCase().startsWith("ar")):[]; }catch(e){} let pref=""; try{pref=localStorage.getItem("murajaa:voice")||"";}catch(e){}
