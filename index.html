@@ -1042,7 +1042,7 @@ async function decryptImages(enc, code){
 }
 let ENC=null;
 async function tryUnlock(code){
-  try{ IMGS=await decryptImages(ENC, code); LOCKED=false; try{ localStorage.setItem("murajaa:code",code); }catch(e){} render(); return true; }
+  try{ IMGS=await decryptImages(ENC, code); LOCKED=false; famHash=null; try{ localStorage.setItem("murajaa:code",code); }catch(e){} render(); return true; }
   catch(e){ return false; }
 }
 fetch("images.json").then(r=>r.ok?r.json():null).then(async j=>{
@@ -1057,7 +1057,7 @@ function renderLock(){
   app.innerHTML=`<div class="header"><div class="brand"><h1>Murâja'a</h1>${arSpan("مُرَاجَعَة")}</div></div>
   <div class="stack"><div class="panel stack"><h2>Code d'accès</h2>
     <p class="muted">Cette application est réservée à la famille. Entre le code d'accès (une seule fois sur cet appareil).</p>
-    <form id="lockForm" class="stack"><input id="lockCode" type="password" autocomplete="current-password" inputmode="text" autocapitalize="off" spellcheck="false" style="font:inherit;font-size:1.2rem;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)" placeholder="Code d'accès">
+    <form id="lockForm" class="stack"><input id="lockCode" type="password" autocomplete="current-password" inputmode="numeric" autocapitalize="off" spellcheck="false" style="font:inherit;font-size:1.2rem;padding:12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)" placeholder="Code d'accès">
     <button class="btn" id="lockGo" type="submit">Entrer</button></form>
     <p id="lockMsg" class="muted" style="color:var(--bad)">${esc(lockMsg)}</p></div></div>`;
   document.getElementById("lockForm").onsubmit=async e=>{ e.preventDefault(); const c=document.getElementById("lockCode").value.trim().toLowerCase(); document.getElementById("lockGo").disabled=true;
