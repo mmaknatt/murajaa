@@ -1210,7 +1210,9 @@ function getP(id){ const c=CARDS.get(id); const p=prog[c.lesson]; return p && p.
 function setP(id,val){ const c=CARDS.get(id); (prog[c.lesson] ||= {cards:{}}).cards[id]=val; markDirty(docName(c.lesson)); }
 
 const dirty=new Set(); let flushTimer=null, flushing=false;
-function markDirty(name){ dirty.add(name); clearTimeout(flushTimer); flushTimer=setTimeout(flush,1200); }
+function markDirty(name){
+  const body = name==="settings" ? settings : prog[name.slice(5)]; if(body) body._ts=Date.now();
+  dirty.add(name); clearTimeout(flushTimer); flushTimer=setTimeout(flush,1200); }
 async function flush(){
   if(flushing){ flushTimer=setTimeout(flush,800); return; }
   if(!profile) return;
@@ -1219,7 +1221,7 @@ async function flush(){
   for(const n of names){
     const body = n==="settings" ? settings : prog[n.slice(5)];
     try{
-      body._ts=Date.now();
+      if(!body._ts) body._ts=Date.now();
       if(st.kind==="db") await st.col.doc(n).set(JSON.parse(JSON.stringify(body)));
       else { try{ localStorage.setItem("murajaa:"+pid+":"+n, JSON.stringify(body)); }catch(e){} if(SUPA) remotePending.add(n); }
       saveNote="";
@@ -1258,6 +1260,7 @@ async function pullRemote(pid){ // applique les documents en ligne plus récents
   if(!rows || rows==="timeout"){ if(rows==="timeout") syncNote="err"; return false; }
   let changed=false; syncNote="ok";
   for(const r of rows){ const d=r.data||{}; const ts=d._ts||0;
+    if(dirty.has(r.doc) || remotePending.has(r.doc)) continue; // changement local pas encore envoyé : on le garde
     if(r.doc==="settings"){ if(ts>(settings._ts||0)){ settings=Object.assign(defaultSettings(),d); changed=true; try{localStorage.setItem("murajaa:"+pid+":settings",JSON.stringify(d));}catch(e){} } }
     else if(r.doc.startsWith("prog-")){ const lid=r.doc.slice(5); if(ts>((prog[lid]||{})._ts||0)){ prog[lid]=d; changed=true; try{localStorage.setItem("murajaa:"+pid+":"+r.doc,JSON.stringify(d));}catch(e){} } } }
   // envoyer ce qui n'existe qu'en local
@@ -1267,6 +1270,8 @@ async function pullRemote(pid){ // applique les documents en ligne plus récents
   pushRemote();
   return changed;
 }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden"){ clearTimeout(flushTimer); flush(); } });
+window.addEventListener("pagehide",()=>{ clearTimeout(flushTimer); flush(); });
 document.addEventListener("visibilitychange",async()=>{
   if(document.visibilityState!=="visible" || !SUPA || !profile || store.kind!=="local") return;
   if(view==="session" && S && !S.finished) return; if(view==="course" && C && C.finished==null) return;
