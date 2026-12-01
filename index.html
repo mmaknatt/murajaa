@@ -1443,7 +1443,29 @@ function htmlClips(keys,rate,onFail,tok){
   };
   next();
 }
+/* --- signalement d'un mot mal prononcé --- */
+let lastSaid="", reportT=null;
+function noteSaid(t){
+  lastSaid=String(t||""); if(!lastSaid) return;
+  let b=document.getElementById("reportBtn");
+  if(!b){ b=document.createElement("button"); b.id="reportBtn"; b.type="button"; b.textContent="⚠️ Mal prononcé ?";
+    b.style.cssText="position:fixed;right:12px;bottom:calc(150px + env(safe-area-inset-bottom,0px));z-index:21;background:var(--surface);color:var(--ink);border:1px solid var(--gold);border-radius:999px;padding:8px 14px;font-size:.85rem;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer";
+    b.onclick=reportSaid; document.body.appendChild(b); }
+  b.hidden=false; clearTimeout(reportT); reportT=setTimeout(()=>{ b.hidden=true; },8000);
+}
+async function reportSaid(){
+  const t=lastSaid; const b=document.getElementById("reportBtn"); if(b) b.hidden=true; if(!t) return;
+  let h=5381; for(const ch of t) h=((h*33)^ch.codePointAt(0))>>>0;
+  const id="r"+h.toString(36), data={text:t, profile:profile?profile.id:"", voice:voiceMode(), ts:Date.now()};
+  try{
+    if(store.kind==="db" && dbApi) await dbApi.collection("reports").doc(id).set(data);
+    else if(SUPA) await remotePut("_reports",id,data);
+    else throw new Error("hors ligne");
+    toast("Merci ! Signalement envoyé : « "+t.slice(0,40)+" »");
+  }catch(e){ toast("Signalement impossible pour l'instant (pas de connexion ?)."); }
+}
 function sayQueue(list){
+  noteSaid(list.join(" "));
   if(voiceMode()==="device") return say(list.join(" "));
   const keys=list.map(cleanKey);
   if(AUDIO_INDEX && keys.every(k=>AUDIO_INDEX[k])) return playClips(keys,1);
@@ -1451,7 +1473,7 @@ function sayQueue(list){
 }
 const voiceMode = () => { try{ return localStorage.getItem("murajaa:voiceMode")||"files"; }catch(e){ return "files"; } };
 function say(text,rate){
-  const k=cleanKey(text);
+  const k=cleanKey(text); noteSaid(text);
   if(voiceMode()==="device"){ speakSynth(text,rate); return; }
   if(AUDIO_INDEX && AUDIO_INDEX[k]){ playClips([k],rate,()=>speakSynth(k,rate)); return; }
   speakSynth(text,rate);
