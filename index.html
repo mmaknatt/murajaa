@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-512.png">
 <link rel="icon" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<script>window.MURAJAA_SUPA={url:"https://yhqoojdntquestunymjv.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlocW9vamRudHF1ZXN0dW55bWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjEzOTgsImV4cCI6MjEwODkzNzM5OH0.hnwjE8Aj4CFHDjHOR4hPeO8ZYiYXRnwoOGa296JhH8I"};</script>
+<script>window.MURAJAA_VER="bdd3903da5";window.MURAJAA_SUPA={url:"https://yhqoojdntquestunymjv.supabase.co",key:"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlocW9vamRudHF1ZXN0dW55bWp2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjEzOTgsImV4cCI6MjEwODkzNzM5OH0.hnwjE8Aj4CFHDjHOR4hPeO8ZYiYXRnwoOGa296JhH8I"};</script>
 <style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,-apple-system,"Segoe UI",sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -1041,13 +1041,19 @@ async function decryptImages(enc, code){
   return JSON.parse(new TextDecoder().decode(plain));
 }
 let ENC=null;
-async function tryUnlock(code){
+const encURL = () => "images.enc?v="+(window.MURAJAA_VER||"1");
+async function tryUnlock(code,retried){
   try{ IMGS=await decryptImages(ENC, code); LOCKED=false; famHash=null; try{ localStorage.setItem("murajaa:code",code); }catch(e){} render(); return true; }
-  catch(e){ return false; }
+  catch(e){
+    if(!retried){ // la copie en cache est peut-être ancienne : on la retélécharge et on réessaie
+      const fresh=await fetch(encURL()+"&t="+Date.now(),{cache:"reload"}).then(r=>r.ok?r.json():null).catch(()=>null);
+      if(fresh){ ENC=fresh; return tryUnlock(code,true); }
+    }
+    return false; }
 }
 fetch("images.json").then(r=>r.ok?r.json():null).then(async j=>{
   if(j){ IMGS=j; if(profile) render(); return; }
-  const e=await fetch("images.enc").then(r=>r.ok?r.json():null).catch(()=>null);
+  const e=await fetch(encURL(),{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null);
   if(!e) return;
   ENC=e; let saved=null; try{ saved=localStorage.getItem("murajaa:code"); }catch(err){}
   if(saved && await tryUnlock(saved)) return;
