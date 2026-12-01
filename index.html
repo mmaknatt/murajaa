@@ -1915,7 +1915,7 @@ function learnDone(known){
   const id=S.current.id, t=dayNum();
   if(settings.newDay!==t){ settings.newDay=t; settings.newCount=0; }
   settings.newCount++; countDone();
-  if(known){ setP(id,[MASTERED,t+INTERVALS[MASTERED],1,0]); S.done++; }
+  if(known){ setP(id,[2,t,0,0]); requeue({id,kind:"review"},1+Math.floor(Math.random()*3)); S.done++; } // on vérifie tout de suite, puis révisions espacées
   else { setP(id,[0,t,0,0]); requeue({id,kind:"review"},2+Math.floor(Math.random()*3)); S.done++; }
   nextItem();
 }
