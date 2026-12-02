@@ -1377,10 +1377,14 @@ function renderLock(){
   document.getElementById("lockForm").onsubmit=async e=>{ e.preventDefault(); const c=document.getElementById("lockCode").value.trim().toLowerCase(); document.getElementById("lockGo").disabled=true;
     if(!(await tryUnlock(c))){ lockMsg="Code incorrect. Vérifie-le et réessaie."; render(); } };
 }
-const hasPic = (ar,fr) => !!(IMGS[ar] || EMOJI[fr]);
+const imgOf = ar => IMGS[ar] || (/[\/،]/.test(ar) ? String(ar).split(/\s*[\/،]\s*/).map(p=>IMGS[p.trim()]).find(Boolean) : null) || null;
+const hasPic = (ar,fr) => !!(imgOf(ar) || EMOJI[fr]);
+const arParts = ar => String(ar).split(/\s*[\/،]\s*/).map(p=>strip(p).replace(/[؟?!.…]/g,"").trim().replace(/^ال/,"")).filter(Boolean);
+const frParts = fr => String(fr).toLowerCase().replace(/\([^)]*\)/g,"").split(/\s*[\/,;]\s*/).map(p=>p.replace(/^(le |la |les |l'|un |une |des |mon |ma |mes |ton |ta |tes )/,"").replace(/[.!?…]/g,"").trim()).filter(Boolean);
+function sameMeaning(a,b){ const A=new Set(arParts(a.ar)); if(arParts(b.ar).some(p=>A.has(p))) return true; const F=new Set(frParts(a.fr)); return frParts(b.fr).some(p=>F.has(p)); }
 const showFr = () => !!(settings && settings.showFr);
 function picOf(ar,fr,size="3.6rem"){
-  if(IMGS[ar]) return `<img class="pic" src="${IMGS[ar]}" alt="${esc(fr)}" style="max-height:calc(${size} * 2.2);max-width:100%;border-radius:10px">`;
+  const im=imgOf(ar); if(im) return `<img class="pic" src="${im}" alt="${esc(fr)}" style="max-height:calc(${size} * 2.2);max-width:100%;border-radius:10px">`;
   if(EMOJI[fr]) return `<span class="pic" style="font-size:${size};line-height:1.1" role="img" aria-label="${esc(fr)}">${EMOJI[fr]}</span>`;
   return "";
 }
@@ -2096,16 +2100,16 @@ function flashHTML(c,m){
   : `<div class="hint muted" style="text-align:center">Dis la réponse dans ta tête, puis retourne la carte.</div><button class="btn" id="reveal" style="margin-top:auto">Voir la réponse</button>`}`;
 }
 function distractors(c,n,key){
-  const pool=[...CARDS.values()].filter(x=>x.type==="vocab"&&x.id!==c.id&&x[key]!==c[key]);
+  const pool=[...CARDS.values()].filter(x=>x.type==="vocab"&&x.id!==c.id&&x[key]!==c[key]&&!sameMeaning(c,x));
   const same=shuffle(pool.filter(x=>x.cat===c.cat)), other=shuffle(pool.filter(x=>x.cat!==c.cat));
   const out=[]; const seen=new Set([strip(c[key])]);
   for(const x of [...same,...other]){ const k=strip(x[key]); if(!seen.has(k)){seen.add(k);out.push(x);} if(out.length>=n) break; }
   return out;
 }
 function picDistractors(c,n){
-  const own=IMGS[c.ar]||EMOJI[c.fr]; const seen=new Set([own,c.fr]);
-  const pool=[...CARDS.values()].filter(x=>x.type==="vocab"&&x.id!==c.id&&hasPic(x.ar,x.fr));
-  const out=[]; for(const x of [...shuffle(pool.filter(x=>x.cat===c.cat)),...shuffle(pool.filter(x=>x.cat!==c.cat))]){ const k=IMGS[x.ar]||EMOJI[x.fr]; if(seen.has(k)||seen.has(x.fr)) continue; seen.add(k); seen.add(x.fr); out.push(x); if(out.length>=n) break; }
+  const own=imgOf(c.ar)||EMOJI[c.fr]; const seen=new Set([own,c.fr]);
+  const pool=[...CARDS.values()].filter(x=>x.type==="vocab"&&x.id!==c.id&&hasPic(x.ar,x.fr)&&!sameMeaning(c,x));
+  const out=[]; for(const x of [...shuffle(pool.filter(x=>x.cat===c.cat)),...shuffle(pool.filter(x=>x.cat!==c.cat))]){ const k=imgOf(x.ar)||EMOJI[x.fr]; if(seen.has(k)||seen.has(x.fr)) continue; seen.add(k); seen.add(x.fr); out.push(x); if(out.length>=n) break; }
   return out;
 }
 function optsHTML(c,asPic,asAr){
