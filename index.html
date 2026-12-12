@@ -1507,6 +1507,29 @@ const PROFILES=[
   {id:"hassan2", name:"Hassan", level:"", defaults:[], autoNew:false},
   {id:"marianne", name:"Marianne", level:"A2.1", defaults:null, autoNew:true, legacy:true}
 ];
+/* --- profils ajoutés par la famille (partagés en ligne) --- */
+let EXTRA=(()=>{ try{ return JSON.parse(localStorage.getItem("murajaa:extraProfiles")||"[]"); }catch(e){ return []; } })();
+const allProfiles = () => [...PROFILES, ...EXTRA.filter(p=>p&&p.id&&p.name&&!PROFILES.some(q=>q.id===p.id)).map(p=>({id:p.id, name:p.name, level:"", defaults:[], autoNew:false}))];
+function cacheExtra(){ try{ localStorage.setItem("murajaa:extraProfiles",JSON.stringify(EXTRA)); }catch(e){} }
+async function fetchExtra(){
+  try{
+    if(dbApi){ const snap=await withTimeout(dbApi.collection("family").get()); if(snap&&snap!=="timeout"){ const d=snap.docs.find(x=>x.id==="profiles"); if(d){ EXTRA=(d.data().list)||[]; cacheExtra(); } return true; } }
+    else if(SUPA){ const rows=await withTimeout(remoteGet("_family"),8000); if(rows&&rows!=="timeout"){ const r=rows.find(x=>x.doc==="profiles"); if(r){ EXTRA=(r.data&&r.data.list)||[]; cacheExtra(); } return true; } }
+  }catch(e){}
+  return false;
+}
+async function addProfile(name){
+  name=String(name||"").trim().slice(0,30); if(!name) return;
+  await fetchExtra();
+  if(allProfiles().some(p=>p.name.toLowerCase()===name.toLowerCase())){ toast("Ce prénom existe déjà."); return; }
+  const id="p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  EXTRA=[...EXTRA,{id,name}]; cacheExtra();
+  try{
+    if(dbApi) await dbApi.collection("family").doc("profiles").set({list:EXTRA});
+    else if(SUPA) await remotePut("_family","profiles",{list:EXTRA,_ts:Date.now()});
+  }catch(e){ toast("Profil créé sur cet appareil ; il sera partagé à la prochaine connexion."); }
+  await loadProfile(id);
+}
 const defaultSettings = () => ({validated:[], seenLessons:[], courses:{}, passScore:70, dailyGoal:20, doneDay:0, doneCount:0, newPerDay:10, newDay:0, newCount:0, streak:0, lastDone:0});
 let profile=null; let settings=defaultSettings();
 function migrateSettings(fresh){
@@ -1638,7 +1661,7 @@ async function connect(){
 }
 async function loadProfile(pid){
   await flush();
-  profile=PROFILES.find(p=>p.id===pid); settings=defaultSettings(); prog={}; S=null; view="home";
+  profile=allProfiles().find(p=>p.id===pid); settings=defaultSettings(); prog={}; S=null; view="home";
   try{ localStorage.setItem("murajaa:profile",pid); }catch(e){}
   loadState = dbApi ? "loading" : loadState; render();
   let found=false;
@@ -1667,8 +1690,9 @@ async function init(){
   render();
   initAudio(); loadAudioIndex();
   await connect();
+  await fetchExtra();
   let last=null; try{ last=localStorage.getItem("murajaa:profile"); }catch(e){}
-  if(last && PROFILES.some(p=>p.id===last)) await loadProfile(last); else render();
+  if(last && allProfiles().some(p=>p.id===last)) await loadProfile(last); else render();
 }
 
 /* ============ AUDIO ============ */
@@ -1952,14 +1976,21 @@ function render(){
   renderHome();
 }
 
+let extraFetchedAt=0, extraBusy=false;
 function renderProfiles(){
+  if(!extraBusy && Date.now()-extraFetchedAt>15000){ extraBusy=true; const before=JSON.stringify(EXTRA); fetchExtra().then(ok=>{ extraBusy=false; if(ok) extraFetchedAt=Date.now(); if(!profile && JSON.stringify(EXTRA)!==before) render(); }); }
   app.innerHTML=`<div class="header"><div class="brand"><h1>Murâja'a</h1>${arSpan("مُرَاجَعَة")}</div></div>
   <div class="stack">
     <h2>Qui révise aujourd'hui ?</h2>
-    <div class="stack">${PROFILES.map(p=>`<button class="btn ghost profile-btn" data-profile="${p.id}" style="display:flex;justify-content:space-between;align-items:center;text-align:start;font-size:1.15rem"><span>${esc(p.name)}</span><span class="muted" style="font-size:.85rem">${p.level?esc("Niveau "+p.level):"Niveau à choisir"}</span></button>`).join("")}</div>
+    <div class="stack">${allProfiles().map(p=>`<button class="btn ghost profile-btn" data-profile="${p.id}" style="display:flex;justify-content:space-between;align-items:center;text-align:start;font-size:1.15rem"><span>${esc(p.name)}</span><span class="muted" style="font-size:.85rem">${p.level?esc("Niveau "+p.level):"Niveau à choisir"}</span></button>`).join("")}</div>
+    <button class="btn secondary" id="addProfileBtn" style="font-size:1.1rem">＋ Ajouter un profil</button>
+    <form id="addProfileForm" class="row" hidden style="gap:8px"><input id="newProfileName" type="text" maxlength="30" placeholder="Prénom" autocomplete="off" style="flex:1;min-width:0"><button class="btn" type="submit" style="width:auto;flex:0 0 auto">Créer</button></form>
     <p class="status">${loadState==="loading"?"Connexion…":"Chaque profil garde ses propres leçons validées et sa propre progression."}</p>
   </div>`;
   app.querySelectorAll("[data-profile]").forEach(b=>b.onclick=()=>loadProfile(b.dataset.profile));
+  const ab=document.getElementById("addProfileBtn"), af=document.getElementById("addProfileForm");
+  ab.onclick=()=>{ ab.hidden=true; af.hidden=false; document.getElementById("newProfileName").focus(); };
+  af.onsubmit=async e=>{ e.preventDefault(); const n=document.getElementById("newProfileName").value; af.querySelector("button").disabled=true; await addProfile(n); };
 }
 const profileChip = () => `<button class="toggle" id="switchProfile" aria-label="Changer de profil">👤 ${esc(profile.name)}</button>`;
 function bindChip(){ const b=document.getElementById("switchProfile"); if(b) b.onclick=async()=>{ await flush(); profile=null; S=null; view="home"; try{localStorage.removeItem("murajaa:profile");}catch(e){} render(); }; }
