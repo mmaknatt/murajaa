@@ -1503,7 +1503,8 @@ const lamPool = lid => [...CARDS.values()].filter(c=>c.type==="vocab" && c.lesso
 const dayNum = (d=new Date()) => Math.floor((d.getTime()-d.getTimezoneOffset()*60000)/86400000);
 const PROFILES=[
   {id:"camilia", name:"Camilia", level:"A0.1", defaults:["LET","A01U"], autoNew:false},
-  {id:"hassan", name:"Hassan", level:"", defaults:[], autoNew:false},
+  {id:"hassan", name:"Ibrahim", level:"", defaults:[], autoNew:false}, // ancien profil « Hassan » : la progression reste sous l'identifiant hassan
+  {id:"hassan2", name:"Hassan", level:"", defaults:[], autoNew:false},
   {id:"marianne", name:"Marianne", level:"A2.1", defaults:null, autoNew:true, legacy:true}
 ];
 const defaultSettings = () => ({validated:[], seenLessons:[], courses:{}, passScore:70, dailyGoal:20, doneDay:0, doneCount:0, newPerDay:10, newDay:0, newCount:0, streak:0, lastDone:0});
